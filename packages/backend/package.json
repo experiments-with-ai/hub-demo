@@ -1,0 +1,29 @@
+{
+  "name": "@hub/backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@10.12.4",
+  "scripts": {
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "dev": "convex dev",
+    "dev:once": "convex dev --once",
+    "deploy": "convex deploy",
+    "codegen": "convex codegen"
+  },
+  "dependencies": {
+    "@auth/core": "^0.37.4",
+    "@convex-dev/auth": "^0.0.92",
+    "convex": "^1.22.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.4.12",
+    "@types/node": "^24.12.0",
+    "@vitest/coverage-v8": "^4.1.5",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.5"
+  }
+}

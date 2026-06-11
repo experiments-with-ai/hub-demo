@@ -1,0 +1,994 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Reviewer integration · workflow & prompt changes</title>
+<style>
+  :root {
+    --bg:           #faf8f4;
+    --surface:      #ffffff;
+    --ink:          #1d1d1f;
+    --ink-soft:     #4a4a52;
+    --muted:        #87878f;
+    --line:         #e7e3da;
+    --accent:       #b85c38;
+    --accent-soft:  #f3e8df;
+    --code-bg:      #1e1e22;
+    --code-ink:     #e8e6df;
+    --code-muted:   #9a9892;
+
+    --kind-prep:    #6b8e4e;
+    --kind-impl:    #4a6fa5;
+    --kind-check:   #b88a2c;
+    --kind-review:  #b85c38;
+    --kind-verify:  #7a5ba8;
+    --kind-close:   #4a4a52;
+
+    --diff-add:     #d6ead0;
+    --diff-add-ink: #1f4012;
+    --diff-rm:      #f1d4d0;
+    --diff-rm-ink:  #5a1812;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:          #16161a;
+      --surface:     #1c1c20;
+      --ink:         #ecebe7;
+      --ink-soft:    #c2c0b8;
+      --muted:       #7a7a7f;
+      --line:        #2a2a30;
+      --accent:      #e08b62;
+      --accent-soft: #2a1f1a;
+      --code-bg:     #0e0e11;
+      --code-ink:    #d4d2cb;
+      --code-muted:  #7a7975;
+      --kind-prep:   #9bbf7a;
+      --kind-impl:   #7da3d8;
+      --kind-check:  #d4ad5c;
+      --kind-review: #e08b62;
+      --kind-verify: #a890d4;
+      --kind-close:  #c2c0b8;
+      --diff-add:    #1f3a22;
+      --diff-add-ink:#cbe9c2;
+      --diff-rm:     #3a1d1d;
+      --diff-rm-ink: #ecc8c2;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
+    font-size: 17px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .page {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 64px 28px 120px;
+  }
+
+  /* Header */
+  header.doc { margin-bottom: 56px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  header.doc .eyebrow {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 14px;
+  }
+  header.doc h1 {
+    font-size: 40px; line-height: 1.12; letter-spacing: -0.02em;
+    font-weight: 700; margin: 0 0 16px;
+  }
+  header.doc .lede {
+    font-size: 18px; line-height: 1.55; color: var(--ink-soft); margin: 0; max-width: 720px;
+  }
+
+  /* Section titles */
+  h2 {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 13px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--accent); margin: 64px 0 22px; padding-bottom: 10px; border-bottom: 1px solid var(--line);
+  }
+  h3 {
+    font-size: 22px; line-height: 1.3; font-weight: 700; margin: 32px 0 14px;
+  }
+  p { margin: 0 0 16px; }
+  strong { font-weight: 700; }
+  em { color: var(--ink-soft); font-style: italic; }
+
+  code {
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.85em; background: var(--accent-soft); color: var(--ink);
+    padding: 1px 6px; border-radius: 4px;
+    border: 1px solid color-mix(in srgb, var(--accent) 15%, transparent);
+  }
+
+  pre {
+    background: var(--code-bg); color: var(--code-ink);
+    padding: 18px 20px; border-radius: 8px; overflow-x: auto;
+    font-size: 13px; line-height: 1.6; margin: 0 0 22px;
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  pre code { background: transparent; border: none; padding: 0; font-size: inherit; color: inherit; }
+
+  /* Summary chips */
+  .summary {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
+    margin: 0 0 40px;
+  }
+  .chip {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .chip .v {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 32px; font-weight: 700; letter-spacing: -0.02em;
+    color: var(--accent); line-height: 1; margin-bottom: 6px;
+  }
+  .chip .k {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 12px; font-weight: 500; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted);
+  }
+
+  /* Pipeline */
+  .pipeline { margin: 24px 0 12px; }
+  .step {
+    display: grid;
+    grid-template-columns: 64px 1fr auto;
+    gap: 18px;
+    align-items: stretch;
+    position: relative;
+    padding: 14px 0;
+  }
+  .step::after {
+    content: "";
+    position: absolute;
+    left: 31px; top: 60px; bottom: -14px;
+    width: 2px; background: var(--line);
+  }
+  .step:last-child::after { display: none; }
+  .step .num {
+    width: 64px; height: 64px; border-radius: 16px;
+    background: var(--surface); border: 2px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-weight: 700; font-size: 22px; color: var(--ink); z-index: 1;
+    transition: transform 0.15s;
+  }
+  .step .body {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 10px; padding: 14px 18px;
+  }
+  .step .body .title {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-weight: 700; font-size: 16px; margin-bottom: 4px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .step .body .desc {
+    color: var(--ink-soft); font-size: 15px;
+  }
+  .step .body .cmd {
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12.5px; color: var(--muted); margin-top: 6px;
+    word-break: break-all;
+  }
+  .step .meta {
+    display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
+    min-width: 110px; padding-top: 6px;
+  }
+  .kind {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+    color: white; padding: 3px 8px; border-radius: 999px;
+  }
+  .kind-prep   { background: var(--kind-prep);   }
+  .kind-impl   { background: var(--kind-impl);   }
+  .kind-check  { background: var(--kind-check);  }
+  .kind-review { background: var(--kind-review); }
+  .kind-verify { background: var(--kind-verify); }
+  .kind-close  { background: var(--kind-close);  }
+
+  .step[data-kind="prep"]   .num { border-color: var(--kind-prep);   color: var(--kind-prep);   }
+  .step[data-kind="impl"]   .num { border-color: var(--kind-impl);   color: var(--kind-impl);   }
+  .step[data-kind="check"]  .num { border-color: var(--kind-check);  color: var(--kind-check);  }
+  .step[data-kind="review"] .num { border-color: var(--kind-review); color: var(--kind-review); }
+  .step[data-kind="verify"] .num { border-color: var(--kind-verify); color: var(--kind-verify); }
+  .step[data-kind="close"]  .num { border-color: var(--kind-close);  color: var(--kind-close);  }
+
+  .loop {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    padding: 3px 8px; border-radius: 6px; background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+    white-space: nowrap;
+  }
+
+  /* Sub-flow card (reviewer / verify detail) */
+  .detail {
+    background: var(--surface); border: 1px solid var(--line);
+    border-left: 4px solid var(--kind-review);
+    border-radius: 10px; padding: 22px 24px; margin: 18px 0 24px;
+  }
+  .detail.verify { border-left-color: var(--kind-verify); }
+  .detail h4 {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 14px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--ink); margin: 0 0 14px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .detail h4 .badge {
+    font-size: 10px; padding: 3px 8px; border-radius: 999px;
+    background: var(--kind-review); color: white; letter-spacing: 0.1em;
+  }
+  .detail.verify h4 .badge { background: var(--kind-verify); }
+  .detail ol { padding-left: 22px; margin: 0; }
+  .detail ol li { margin-bottom: 6px; color: var(--ink-soft); }
+  .detail ol li::marker { color: var(--accent); font-weight: 700; }
+
+  /* Diff blocks */
+  .diff {
+    background: var(--code-bg); color: var(--code-ink); border-radius: 8px;
+    padding: 14px 16px; overflow-x: auto;
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 13px; line-height: 1.55; margin: 0 0 22px;
+  }
+  .diff .line { display: block; white-space: pre; padding: 0 6px; border-radius: 3px; }
+  .diff .add { background: var(--diff-add); color: var(--diff-add-ink); }
+  .diff .rm  { background: var(--diff-rm);  color: var(--diff-rm-ink);  }
+  .diff .ctx { color: var(--code-muted); }
+  .diff .hdr { color: #cdb083; font-weight: 600; }
+
+  /* Side-by-side BEFORE / AFTER */
+  .ba {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+    margin: 0 0 24px;
+  }
+  .ba .col { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .ba .col h5 {
+    margin: 0; padding: 10px 14px;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--muted); border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .ba .col h5 .tag {
+    font-size: 10px; padding: 2px 8px; border-radius: 999px; color: white;
+  }
+  .ba .col h5 .tag.before { background: var(--kind-close); }
+  .ba .col h5 .tag.after  { background: var(--accent); }
+  .ba .col pre { margin: 0; border-radius: 0; padding: 14px 16px; font-size: 12.5px; }
+  .ba .col ol { margin: 14px 18px; padding-left: 18px; font-size: 14px; color: var(--ink-soft); }
+  .ba .col ol li { margin-bottom: 4px; }
+
+  /* Files list */
+  .files {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+    margin: 16px 0 32px;
+  }
+  .file {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .file .path {
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 13px; color: var(--accent); margin-bottom: 4px; word-break: break-all;
+  }
+  .file .what {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 13px; color: var(--ink-soft);
+  }
+  .file .what .verb {
+    font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px;
+    padding: 2px 7px; border-radius: 999px; margin-right: 6px; color: white;
+  }
+  .file .what .verb.update { background: var(--kind-check); }
+  .file .what .verb.create { background: var(--kind-prep); }
+
+  /* Legend */
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 28px;
+  }
+  .legend .kind { color: white; }
+
+  /* Flowchart (reviewer step 5) */
+  .flow {
+    margin: 24px 0 28px;
+    padding: 28px 20px 22px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  }
+  .flow .row {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+  }
+  .flow .row.branches-3 > .col,
+  .flow .row.branches-2 > .col {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+  }
+  .flow .card {
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: center;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    min-width: 200px;
+    max-width: 340px;
+    margin: 0 auto;
+  }
+  .flow .card.mono {
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px;
+  }
+  .flow .card.in {
+    background: color-mix(in srgb, var(--kind-impl) 10%, var(--bg));
+    border-color: color-mix(in srgb, var(--kind-impl) 40%, var(--line));
+    color: var(--ink);
+  }
+  .flow .card.proc {
+    background: color-mix(in srgb, var(--kind-review) 8%, var(--bg));
+    border-color: color-mix(in srgb, var(--kind-review) 40%, var(--line));
+    font-weight: 600;
+  }
+  .flow .card.decision {
+    background: color-mix(in srgb, var(--kind-check) 14%, var(--bg));
+    border: 2px solid var(--kind-check);
+    border-radius: 999px;
+    padding: 9px 22px;
+    font-weight: 700;
+  }
+  .flow .card.out {
+    background: color-mix(in srgb, var(--kind-prep) 12%, var(--bg));
+    border-color: color-mix(in srgb, var(--kind-prep) 45%, var(--line));
+  }
+  .flow .card.mut {
+    background: color-mix(in srgb, var(--kind-check) 10%, var(--bg));
+    border-color: color-mix(in srgb, var(--kind-check) 35%, var(--line));
+  }
+  .flow .card.skip {
+    background: transparent;
+    color: var(--muted);
+    border-style: dashed;
+    font-style: italic;
+  }
+  .flow .card.final {
+    background: var(--code-bg);
+    color: var(--code-ink);
+    border-color: var(--code-bg);
+    font-weight: 700;
+  }
+  .flow .card.final em {
+    display: block;
+    margin-top: 4px;
+    font-style: normal;
+    color: #e8b39a;
+    font-weight: 600;
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .flow .branch-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    margin-bottom: 4px;
+  }
+  .flow .arrow {
+    width: 2px;
+    height: 22px;
+    background: var(--line);
+    margin: 6px auto;
+    position: relative;
+  }
+  .flow .arrow::after {
+    content: "";
+    position: absolute;
+    bottom: -1px;
+    left: 50%;
+    transform: translateX(-50%);
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 6px solid var(--line);
+  }
+  .flow .arrow.short { height: 14px; margin: 4px auto; }
+  .flow .merge {
+    position: relative;
+    height: 28px;
+    margin: 0;
+  }
+  .flow .merge .bar {
+    position: absolute; top: 0; height: 2px; background: var(--line);
+  }
+  .flow .merge.m3 .bar { left: calc(100%/6); right: calc(100%/6); }
+  .flow .merge.m2 .bar { left: 25%; right: 25%; }
+  .flow .merge .down {
+    position: absolute;
+    top: 0; left: 50%; transform: translateX(-50%);
+    width: 2px; height: 28px; background: var(--line);
+  }
+  .flow .merge .down::after {
+    content: "";
+    position: absolute;
+    bottom: -1px; left: 50%; transform: translateX(-50%);
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 6px solid var(--line);
+  }
+  .flow .legend-small {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    justify-content: center;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .flow .legend-small .swatch {
+    display: inline-block;
+    width: 12px; height: 12px;
+    border-radius: 3px;
+    border: 1px solid var(--line);
+    margin-right: 5px;
+    vertical-align: -2px;
+  }
+  .flow .legend-small .sw-in   { background: color-mix(in srgb, var(--kind-impl) 30%, var(--bg)); border-color: color-mix(in srgb, var(--kind-impl) 50%, var(--line)); }
+  .flow .legend-small .sw-proc { background: color-mix(in srgb, var(--kind-review) 25%, var(--bg)); border-color: color-mix(in srgb, var(--kind-review) 50%, var(--line)); }
+  .flow .legend-small .sw-dec  { background: color-mix(in srgb, var(--kind-check) 30%, var(--bg)); border-color: var(--kind-check); }
+  .flow .legend-small .sw-out  { background: color-mix(in srgb, var(--kind-prep) 25%, var(--bg)); border-color: color-mix(in srgb, var(--kind-prep) 55%, var(--line)); }
+
+  @media (max-width: 760px) {
+    .flow .row.branches-3,
+    .flow .row.branches-2 { flex-direction: column; gap: 8px; }
+    .flow .merge.m3 .bar,
+    .flow .merge.m2 .bar { display: none; }
+    .flow .card { min-width: 0; max-width: none; width: 100%; }
+  }
+
+  hr { border: none; border-top: 1px solid var(--line); margin: 56px 0; }
+
+  footer.doc {
+    margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 13px;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    text-align: center;
+  }
+
+  @media (max-width: 760px) {
+    .summary  { grid-template-columns: repeat(2, 1fr); }
+    .files    { grid-template-columns: 1fr; }
+    .ba       { grid-template-columns: 1fr; }
+    .step     { grid-template-columns: 48px 1fr; }
+    .step .meta { grid-column: 2; align-items: flex-start; padding-top: 0; }
+    .step .num  { width: 48px; height: 48px; font-size: 18px; border-radius: 12px; }
+    .step::after { left: 23px; top: 50px; }
+    .page { padding: 40px 18px 80px; }
+    header.doc h1 { font-size: 30px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="doc">
+  <div class="eyebrow">Reviewer Integration · Workflow & Prompts</div>
+  <h1>Встраивание агента Reviewer в task pipeline</h1>
+  <p class="lede">
+    Reviewer теперь не «судья с вердиктом», а генератор артефактов. Источник правды —
+    состояние папки <code>docs/reviews/</code>: что в <code>active/</code> — открыто,
+    что в <code>closed/</code> — закрыто. Verify и Close plan уезжают в самый конец
+    pipeline'а, после CI green.
+  </p>
+</header>
+
+<!-- Summary -->
+<div class="summary">
+  <div class="chip"><div class="v">9</div><div class="k">шагов в pipeline</div></div>
+  <div class="chip"><div class="v">2</div><div class="k">промпта меняются</div></div>
+  <div class="chip"><div class="v">2</div><div class="k">новые папки</div></div>
+  <div class="chip"><div class="v">0</div><div class="k">новых скриптов</div></div>
+</div>
+
+<!-- Pipeline -->
+<h2>Task pipeline · новая редакция</h2>
+
+<div class="legend">
+  <span class="kind kind-prep">Prep</span>
+  <span class="kind kind-impl">Implement</span>
+  <span class="kind kind-check">Check</span>
+  <span class="kind kind-review">Review</span>
+  <span class="kind kind-verify">Verify</span>
+  <span class="kind kind-close">Close</span>
+</div>
+
+<div class="pipeline">
+
+  <div class="step" data-kind="prep">
+    <div class="num">1</div>
+    <div class="body">
+      <div class="title">Prep</div>
+      <div class="desc">План + ветка. Если execution — копия из <code>docs/exec-plans/template.md</code> в <code>active/NNN-&lt;slug&gt;.md</code>. Никогда не на <code>main</code>/<code>dev</code>.</div>
+    </div>
+    <div class="meta"><span class="kind kind-prep">Prep</span></div>
+  </div>
+
+  <div class="step" data-kind="impl">
+    <div class="num">2</div>
+    <div class="body">
+      <div class="title">Implement</div>
+      <div class="desc">TDD-цикл. Коммитим логическими чанками.</div>
+    </div>
+    <div class="meta"><span class="kind kind-impl">Implement</span></div>
+  </div>
+
+  <div class="step" data-kind="check">
+    <div class="num">3</div>
+    <div class="body">
+      <div class="title">Local checks</div>
+      <div class="desc">Все четыре — обязательны. Loop fix → rerun, пока не зелёное.</div>
+      <div class="cmd">make fmt &nbsp;·&nbsp; make lint &nbsp;·&nbsp; make test &nbsp;·&nbsp; make build</div>
+    </div>
+    <div class="meta"><span class="kind kind-check">Check</span></div>
+  </div>
+
+  <div class="step" data-kind="check">
+    <div class="num">4</div>
+    <div class="body">
+      <div class="title">UI validation</div>
+      <div class="desc">Если diff меняет то, что <strong>видит пользователь</strong> — desktop + mobile через Chrome DevTools MCP. Триггер шире, чем просто <code>apps/hub-web/**</code>:
+        <ul style="margin:6px 0 0 0;padding-left:18px;color:var(--ink-soft);font-size:14px">
+          <li>frontend-файлы тронуты;</li>
+          <li>backend-изменения отражаются на UI (API contract, response shape, computed-поля, новые/изменённые сообщения, валидация);</li>
+          <li>shared-типы / схемы, которые читает frontend.</li>
+        </ul>
+        Любая правка → <span class="loop">↩ goto 3</span>
+      </div>
+    </div>
+    <div class="meta"><span class="kind kind-check">Check</span></div>
+  </div>
+
+  <div class="step" data-kind="review">
+    <div class="num">5</div>
+    <div class="body">
+      <div class="title">Review pass</div>
+      <div class="desc">Изолированный reviewer-агент пишет / двигает файлы в <code>docs/reviews/{active,closed}/</code> и обновляет <code>last-run.json</code>. Если он создал новые findings — фиксим и <span class="loop">↩ goto 3</span></div>
+      <div class="cmd">claude -p "follow instructions from docs/review/code-review-prompt.md"</div>
+    </div>
+    <div class="meta"><span class="kind kind-review">Review</span></div>
+  </div>
+
+  <div class="step" data-kind="impl">
+    <div class="num">6</div>
+    <div class="body">
+      <div class="title">Push + PR</div>
+      <div class="desc">Push ветки, открыть PR через <code>gh pr create</code>. Прямые коммиты в <code>main</code>/<code>dev</code> — запрещены.</div>
+    </div>
+    <div class="meta"><span class="kind kind-impl">Implement</span></div>
+  </div>
+
+  <div class="step" data-kind="check">
+    <div class="num">7</div>
+    <div class="body">
+      <div class="title">CI green</div>
+      <div class="desc"><code>gh pr checks --watch</code>. Красный → fix → <span class="loop">↩ goto 3</span></div>
+    </div>
+    <div class="meta"><span class="kind kind-check">Check</span></div>
+  </div>
+
+  <div class="step" data-kind="verify">
+    <div class="num">8</div>
+    <div class="body">
+      <div class="title">Verify review state</div>
+      <div class="desc">Финальная проверка свежести ревью: <code>active/</code> пуста И <code>last-run.json</code> соответствует текущему <code>HEAD</code> + <code>tree-hash</code>. Любой fail → <span class="loop">↩ goto 3</span></div>
+    </div>
+    <div class="meta"><span class="kind kind-verify">Verify</span></div>
+  </div>
+
+  <div class="step" data-kind="close">
+    <div class="num">9</div>
+    <div class="body">
+      <div class="title">Close the plan</div>
+      <div class="desc">Тикнуть Steps, финализировать Decisions, <code>git mv</code> план из <code>active/</code> в <code>completed/</code>. Один коммит «close plan NNN» — самый последний в PR.</div>
+    </div>
+    <div class="meta"><span class="kind kind-close">Close</span></div>
+  </div>
+
+</div>
+
+<!-- Reviewer sub-flow -->
+<h2>Что делает Reviewer на шаге 5</h2>
+
+<div class="detail">
+  <h4><span class="badge">Reviewer</span> Алгоритм при каждом запуске</h4>
+  <ol>
+    <li>Прочитать <code>docs/reviews/active/*.md</code>.</li>
+    <li>Прочитать diff: <code>git diff origin/main...HEAD</code>.</li>
+    <li>Для каждого файла в <code>active/</code>:
+      <ul>
+        <li><strong>все findings адресованы</strong> → <code>git mv</code> в <code>closed/</code>;</li>
+        <li><strong>не все адресованы</strong> (часть закрыта, починено не так или не починено вовсе) → <code>git mv</code> старый в <code>closed/</code>, создать <strong>новый</strong> файл в <code>active/</code> с <code>supersedes: &lt;old-id&gt;</code> и только тем, что ещё нужно сделать.</li>
+      </ul>
+      <span style="display:block;margin-top:6px;font-size:13px;color:var(--muted)">Содержимое существующего отчёта никогда не редактируется — это иммутабельный артефакт.</span>
+    </li>
+    <li>Аудитнуть текущий diff на новые проблемы. Нашёл — создать ещё один файл в <code>active/</code>.</li>
+    <li>Записать <code>docs/reviews/last-run.json</code> с текущим <code>HEAD</code> и <code>tree-hash</code>.</li>
+    <li>В выводе — только список затронутых файлов. <strong>Никакого <code>VERDICT:</code>.</strong></li>
+  </ol>
+</div>
+
+<h3>Визуальная схема</h3>
+
+<div class="flow">
+
+  <!-- INPUTS -->
+  <div class="row">
+    <div class="card in mono">docs/reviews/active/*.md</div>
+    <div class="card in mono">git diff origin/main...HEAD</div>
+  </div>
+
+  <div class="merge m2"><div class="bar"></div><div class="down"></div></div>
+
+  <!-- LOOP HEADER -->
+  <div class="card proc">FOR EACH file in <code style="background:transparent;border:none;padding:0;color:inherit">active/</code></div>
+  <div class="arrow"></div>
+
+  <!-- DECISION 1 -->
+  <div class="card decision">All findings closed in code?</div>
+
+  <!-- 2 BRANCHES -->
+  <div class="row branches-2" style="margin-top:14px">
+    <div class="col">
+      <div class="branch-label">yes — все закрыто</div>
+      <div class="arrow short"></div>
+      <div class="card out"><strong>git mv</strong> → closed/<br/><span style="color:var(--muted);font-size:12px">отчёт исчерпан</span></div>
+    </div>
+    <div class="col">
+      <div class="branch-label">no — частично / неверно</div>
+      <div class="arrow short"></div>
+      <div class="card out">
+        <strong>git mv</strong> old → closed/<br/>
+        <strong>create new</strong> in active/<br/>
+        <span style="color:var(--muted);font-size:12px">с <code style="background:transparent;border:none;padding:0;color:inherit">supersedes: &lt;old-id&gt;</code><br/>и только тем, что ещё нужно</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="merge m2"><div class="bar"></div><div class="down"></div></div>
+
+  <!-- IMMUTABILITY NOTE -->
+  <div class="card mono" style="background:color-mix(in srgb, var(--kind-verify) 10%, var(--bg));border-color:color-mix(in srgb, var(--kind-verify) 40%, var(--line));color:var(--ink-soft);font-size:11.5px;max-width:520px">
+    <strong style="color:var(--ink)">invariant:</strong> содержимое отчёта никогда не редактируется —<br/>любое изменение состояния = <code style="background:transparent;border:none;padding:0;color:inherit">git mv</code> + (если нужно) новый файл
+  </div>
+
+  <div class="arrow"></div>
+
+  <!-- AUDIT FOR NEW -->
+  <div class="card proc">Audit current diff for <strong>new</strong> issues</div>
+  <div class="arrow"></div>
+
+  <!-- DECISION 2 -->
+  <div class="card decision">New issues found?</div>
+
+  <!-- 2 BRANCHES -->
+  <div class="row branches-2" style="margin-top:14px">
+    <div class="col">
+      <div class="branch-label">yes</div>
+      <div class="arrow short"></div>
+      <div class="card out">create new file in active/</div>
+    </div>
+    <div class="col">
+      <div class="branch-label">no</div>
+      <div class="arrow short"></div>
+      <div class="card skip">skip</div>
+    </div>
+  </div>
+
+  <div class="merge m2"><div class="bar"></div><div class="down"></div></div>
+
+  <!-- WRITE MANIFEST -->
+  <div class="card proc mono">write docs/reviews/last-run.json<br/><span style="color:var(--muted);font-size:11px">{ reviewed_sha · tree_hash · finished_at }</span></div>
+  <div class="arrow"></div>
+
+  <!-- FINAL OUTPUT -->
+  <div class="card final">Output: list of created / moved files<em>no VERDICT line</em></div>
+
+  <!-- LEGEND -->
+  <div class="legend-small">
+    <span><span class="swatch sw-in"></span>input</span>
+    <span><span class="swatch sw-proc"></span>process</span>
+    <span><span class="swatch sw-dec"></span>decision</span>
+    <span><span class="swatch sw-out"></span>file system change</span>
+  </div>
+</div>
+
+<h3>Формат отчёта</h3>
+<pre><code>---
+id: NNN-&lt;slug&gt;
+branch: feat/030-...
+base_sha: &lt;origin/main sha&gt;
+reviewed_sha: &lt;HEAD на момент ревью&gt;
+supersedes: NNN-...      # опционально
+---
+
+## Findings
+- [ ] apps/hub-web/src/foo.ts:42 — &lt;что не так&gt; — &lt;как починить&gt;
+- [ ] general — &lt;общее замечание&gt; — &lt;фикс&gt;</code></pre>
+
+<h3>last-run.json</h3>
+<pre><code>{
+  "reviewed_sha": "&lt;HEAD на момент ревью&gt;",
+  "tree_hash":    "&lt;git write-tree на момент ревью&gt;",
+  "finished_at":  "&lt;ISO timestamp&gt;"
+}</code></pre>
+
+<!-- Verify sub-flow -->
+<h2>Что делает Verify на шаге 8</h2>
+
+<div class="detail verify">
+  <h4><span class="badge">Verify</span> Три однострочника, все три должны быть <code>exit 0</code></h4>
+  <ol>
+    <li><strong>active/ пуста.</strong>
+      <pre style="margin-top:8px"><code>[ -z "$(ls docs/reviews/active/ 2&gt;/dev/null)" ]</code></pre>
+    </li>
+    <li><strong>Ревью сделано на текущем HEAD.</strong>
+      <pre style="margin-top:8px"><code>jq -re '.reviewed_sha' docs/reviews/last-run.json \
+  | grep -qx "$(git rev-parse HEAD)"</code></pre>
+    </li>
+    <li><strong>Дерево не менялось после ревью.</strong>
+      <pre style="margin-top:8px"><code>jq -re '.tree_hash' docs/reviews/last-run.json \
+  | grep -qx "$(git write-tree)"</code></pre>
+    </li>
+  </ol>
+</div>
+
+<hr />
+
+<!-- Files that change -->
+<h2>Что меняется по файлам</h2>
+
+<div class="files">
+  <div class="file">
+    <div class="path">AGENTS.md</div>
+    <div class="what"><span class="verb update">update</span>«Task pipeline» — 9 шагов вместо 8, новый порядок</div>
+  </div>
+  <div class="file">
+    <div class="path">docs/review/code-review-prompt.md</div>
+    <div class="what"><span class="verb update">update</span>полная переписка: без вердикта, артефакты в <code>docs/reviews/</code></div>
+  </div>
+  <div class="file">
+    <div class="path">docs/reviews/{active,closed}/</div>
+    <div class="what"><span class="verb create">create</span>две папки с <code>.gitkeep</code></div>
+  </div>
+</div>
+
+<!-- AGENTS.md before/after -->
+<h2>Изменение №1 · <code>AGENTS.md</code></h2>
+
+<p>Старый шаг 5 «Pre-commit review» объединял ревью и решение «можно ли коммитить план».
+Новый pipeline разделяет это на четыре отдельных шага: Review (5) → Push (6) → CI (7) → Verify (8) → Close (9).</p>
+
+<div class="ba">
+  <div class="col">
+    <h5><span>Было</span><span class="tag before">before</span></h5>
+    <ol>
+      <li>Prep</li>
+      <li>Implement</li>
+      <li>Local checks</li>
+      <li>UI validation</li>
+      <li><strong>Pre-commit review.</strong> Spawn reviewer; loop until APPROVED; <em>commit only after APPROVED</em>.</li>
+      <li><strong>Close the plan.</strong> mv plan to completed/.</li>
+      <li>Push + PR.</li>
+      <li>CI green.</li>
+    </ol>
+  </div>
+  <div class="col">
+    <h5><span>Стало</span><span class="tag after">after</span></h5>
+    <ol>
+      <li>Prep</li>
+      <li>Implement</li>
+      <li>Local checks</li>
+      <li>UI validation</li>
+      <li><strong>Review pass.</strong> Reviewer пишет в <code>docs/reviews/</code>.</li>
+      <li>Push + PR.</li>
+      <li>CI green.</li>
+      <li><strong>Verify review state.</strong> <code>active/</code> пуста + <code>last-run.json</code> свежий.</li>
+      <li><strong>Close the plan.</strong> Самый последний коммит в PR.</li>
+    </ol>
+  </div>
+</div>
+
+<h3>Точечный diff в тексте AGENTS.md</h3>
+<div class="diff">
+<span class="line ctx">### Task pipeline</span>
+<span class="line ctx"> </span>
+<span class="line ctx">1. Prep.   ...</span>
+<span class="line ctx">2. Implement.   ...</span>
+<span class="line ctx">3. Local checks.   ...</span>
+<span class="line ctx">4. UI validation.   ...</span>
+<span class="line rm" >- 5. Pre-commit review. Spawn an isolated reviewer agent via</span>
+<span class="line rm" >-    `claude -p "follow instructions from docs/review/code-review-prompt.md"`.</span>
+<span class="line rm" >-    On CHANGES_REQUESTED, fix → rerun checks → re-spawn until APPROVED.</span>
+<span class="line rm" >-    Commit only after APPROVED.</span>
+<span class="line rm" >- 6. Close the plan (execution only). Tick off Steps, move plan to completed/.</span>
+<span class="line rm" >- 7. Push + PR.   ...</span>
+<span class="line rm" >- 8. CI.   Watch with `gh pr checks --watch` ...</span>
+<span class="line add">+ 5. Review pass. Spawn isolated reviewer:</span>
+<span class="line add">+    `claude -p "follow instructions from docs/review/code-review-prompt.md"`.</span>
+<span class="line add">+    Reviewer writes/moves files in `docs/reviews/{active,closed}/`.</span>
+<span class="line add">+    If new findings appear, fix → goto step 3.</span>
+<span class="line add">+ 6. Push + PR. `gh pr create`. Direct push to main/dev forbidden.</span>
+<span class="line add">+ 7. CI green. `gh pr checks --watch`; red → fix → goto step 3.</span>
+<span class="line add">+ 8. Verify review state. All three must exit 0:</span>
+<span class="line add">+      - `docs/reviews/active/` is empty;</span>
+<span class="line add">+      - `last-run.json.reviewed_sha == git rev-parse HEAD`;</span>
+<span class="line add">+      - `last-run.json.tree_hash == git write-tree`.</span>
+<span class="line add">+    Any failure → goto step 3.</span>
+<span class="line add">+ 9. Close the plan (execution only). Tick Steps, finalize Decisions,</span>
+<span class="line add">+    `git mv` plan from active/ to completed/. This is the final</span>
+<span class="line add">+    commit in the PR.</span>
+</div>
+
+<!-- code-review-prompt.md before/after -->
+<h2>Изменение №2 · <code>docs/review/code-review-prompt.md</code></h2>
+
+<p>
+  Старый промпт перемешивал «прочитать активные», «отсудить diff», «вернуть <code>VERDICT:</code>»
+  в одном плохо упорядоченном списке. Новый — один чёткий алгоритм с обязательными
+  файловыми действиями и без вердикта.
+</p>
+
+<div class="ba">
+  <div class="col">
+    <h5><span>Было</span><span class="tag before">before</span></h5>
+<pre><code>You are a pre-commit code reviewer.
+Review the code that is about to be committed.
+
+Do not run make, tests, linters, builds,
+git mutations, edits, or installs.
+
+## Review pipeline
+
+1. Check active review report in
+   `docs/reviews/active`.
+2. WHEN folder is empty review the code
+   using `Judgement criteria` then MUST
+   create new review report document
+   `&lt;timestamp&gt;.md` in `docs/reviews/active`.
+   Skip other steps.
+3. WHEN folder is not empty then MUST
+   read active review reports
+
+review the code using `Judgement criteria`
+then MUST create new review report ...
+
+2. If code diff match change requests in
+   active report  If recent code changes
+   not match review report - create new ...
+
+End your report with EXACTLY one of these
+two blocks and nothing after:
+
+VERDICT: APPROVED
+— or —
+VERDICT: CHANGES_REQUESTED
+- &lt;path&gt;:&lt;line&gt; — &lt;wrong&gt; — &lt;fix&gt;</code></pre>
+  </div>
+  <div class="col">
+    <h5><span>Стало</span><span class="tag after">after</span></h5>
+<pre><code>You are a pre-commit code reviewer.
+You produce artifacts in
+`docs/reviews/{active,closed}/`.
+You DO NOT return a verdict.
+
+Do not run make, tests, linters, builds,
+or commits. You MAY use `git mv` to move
+review report files between active/ and
+closed/.
+
+## Algorithm (do exactly this)
+
+1. Read all files in `docs/reviews/active/`.
+2. Read the diff:
+   `git diff origin/main...HEAD`.
+3. For each file in active/:
+   - all findings addressed →
+       `git mv` it to `docs/reviews/closed/`.
+   - NOT all addressed (any reason —
+     partial, wrong fix, untouched) →
+       `git mv` it to closed/, then
+       create a NEW file in active/ with
+       `supersedes: &lt;old-id&gt;` containing
+       only what is still required.
+
+   Report contents are immutable.
+   Never edit `## Findings` after creation.
+4. Audit the current diff using
+   `Judgement criteria` for NEW issues.
+   If any → create one more file in
+   active/ with findings.
+5. Write `docs/reviews/last-run.json`:
+   { "reviewed_sha": "&lt;HEAD&gt;",
+     "tree_hash":    "&lt;git write-tree&gt;",
+     "finished_at":  "&lt;ISO&gt;" }
+6. Output ONLY the list of files you
+   created/moved. No VERDICT line.
+
+## Judgement criteria
+(unchanged: correctness, tests, security,
+simplicity, repo conventions)
+
+## Report format
+---
+id: NNN-&lt;slug&gt;
+branch: ...
+base_sha: ...
+reviewed_sha: ...
+supersedes: NNN-...   # optional
+---
+
+## Findings
+- [ ] file:line — problem — fix</code></pre>
+  </div>
+</div>
+
+<h3>Ключевые изменения в промпте</h3>
+<ul>
+  <li><strong>Иммутабельность артефактов.</strong> Содержимое уже созданного отчёта <em>никогда</em> не редактируется. Любое изменение состояния — это <code>git mv</code> + (если нужно) новый файл с <code>supersedes:</code>. Это сохраняет полный исторический след того, что и когда было запрошено.</li>
+  <li><strong>Решение схлопнулось до бинарного.</strong> Не «все / часть / неверно», а «все закрыто? да / нет». «Нет» во всех своих вариантах обрабатывается одинаково: старый в <code>closed/</code>, новый в <code>active/</code> с <code>supersedes:</code>.</li>
+  <li><strong>Имя папки.</strong> Промпт ссылался на <code>docs/reviews/active</code>, физически такой папки нет — её создадим.</li>
+  <li><strong>Убран <code>VERDICT:</code> блок.</strong> Источник правды — состояние папок.</li>
+  <li><strong>Убрано поле <code>status:</code> в шапке отчёта.</strong> Папка = статус.</li>
+  <li><strong>Добавлено обязательное <code>last-run.json</code>.</strong> Без него шаг 8 (Verify) не сможет проверить свежесть.</li>
+  <li><strong>Разрешён только <code>git mv</code>.</strong> Никаких других git-мутаций / коммитов / запуска <code>make</code>; редактирование уже существующих отчётов запрещено.</li>
+  <li><strong>Удалена «двойная нумерация»</strong> (в старом промпте было два пункта «2.» и оборванный «3.»).</li>
+</ul>
+
+<hr />
+
+<!-- Properties -->
+<h2>Свойства новой схемы</h2>
+
+<ul>
+  <li><strong>Цикл нельзя обмануть.</strong> Любая правка после ревью ломает <code>tree_hash</code> в <code>last-run.json</code> → шаг 8 падает → возвращаемся к шагу 3 и перезапускаем reviewer.</li>
+  <li><strong>Иммутабельные артефакты.</strong> Содержимое отчётов не редактируется — изменение состояния идёт через <code>git mv</code> + новый файл с <code>supersedes:</code>. История того, что было запрошено, не теряется и читается по chain'у <code>supersedes</code> в <code>closed/</code>.</li>
+  <li><strong>Stateful артефакт вместо текстового вердикта.</strong> То, что зафлажено, остаётся в repo и видно в PR.</li>
+  <li><strong>Reviewer стал тупее → стабильнее.</strong> Одна работа: писать/двигать репорты.</li>
+  <li><strong>Close plan — атомарный финальный коммит.</strong> Он гарантированно идёт после CI green и Verify.</li>
+  <li><strong>Не вводится новых скриптов.</strong> Все шаги — стандартные команды + три однострочника на шаге 8.</li>
+</ul>
+
+<footer class="doc">
+  docs/reviewer-integration.html · .hub · workflow change note
+</footer>
+
+</div>
+</body>
+</html>

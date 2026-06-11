@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Гипотеза: workflow как проверяемое состояние</title>
+<style>
+  :root {
+    --bg:        #faf8f4;
+    --surface:   #ffffff;
+    --ink:       #1d1d1f;
+    --ink-soft:  #4a4a52;
+    --muted:     #87878f;
+    --line:      #e7e3da;
+    --accent:    #b85c38;
+    --accent-soft: #f3e8df;
+    --code-bg:   #1e1e22;
+    --code-ink:  #e8e6df;
+    --code-muted:#9a9892;
+    --tier-s:    #b85c38;
+    --tier-a:    #6b8e4e;
+    --tier-b:    #87878f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:        #16161a;
+      --surface:   #1c1c20;
+      --ink:       #ecebe7;
+      --ink-soft:  #c2c0b8;
+      --muted:     #7a7a7f;
+      --line:      #2a2a30;
+      --accent:    #e08b62;
+      --accent-soft:#2a1f1a;
+      --code-bg:   #0e0e11;
+      --code-ink:  #d4d2cb;
+      --code-muted:#7a7975;
+      --tier-s:    #e08b62;
+      --tier-a:    #9bbf7a;
+      --tier-b:    #7a7a7f;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Charter", "Iowan Old Style", "Source Serif Pro", Georgia, "Times New Roman", serif;
+    font-size: 18px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  .page {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 80px 32px 120px;
+  }
+
+  /* Header */
+  header.doc {
+    margin-bottom: 64px;
+    padding-bottom: 32px;
+    border-bottom: 1px solid var(--line);
+  }
+  header.doc .eyebrow {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 16px;
+  }
+  header.doc h1 {
+    font-size: 44px;
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+    margin: 0 0 20px;
+    color: var(--ink);
+  }
+  header.doc .lede {
+    font-size: 19px;
+    line-height: 1.55;
+    color: var(--ink-soft);
+    margin: 0;
+  }
+
+  /* Headings */
+  h2 {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 72px 0 24px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  h3 {
+    font-size: 26px;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    font-weight: 700;
+    margin: 48px 0 16px;
+    color: var(--ink);
+  }
+  h4 {
+    font-size: 19px;
+    line-height: 1.3;
+    font-weight: 700;
+    margin: 36px 0 12px;
+    color: var(--ink);
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  h4 .num {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    min-width: 26px;
+  }
+
+  /* Paragraphs */
+  p { margin: 0 0 18px; }
+  p + p { margin-top: 0; }
+
+  /* Lists */
+  ul, ol {
+    margin: 0 0 22px;
+    padding-left: 26px;
+  }
+  li {
+    margin-bottom: 8px;
+  }
+  li::marker {
+    color: var(--muted);
+  }
+  ol > li::marker {
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  /* Inline */
+  strong { color: var(--ink); font-weight: 700; }
+  em { color: var(--ink-soft); font-style: italic; }
+  code {
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.86em;
+    background: var(--accent-soft);
+    color: var(--ink);
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid color-mix(in srgb, var(--accent) 15%, transparent);
+  }
+
+  /* Code blocks */
+  pre {
+    background: var(--code-bg);
+    color: var(--code-ink);
+    padding: 22px 24px;
+    border-radius: 10px;
+    overflow-x: auto;
+    font-size: 14px;
+    line-height: 1.6;
+    margin: 0 0 24px;
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    box-shadow: 0 1px 0 0 rgba(0,0,0,0.04);
+  }
+  pre code {
+    background: transparent;
+    border: none;
+    padding: 0;
+    color: inherit;
+    font-size: inherit;
+  }
+  /* Naive JSON token tinting via spans */
+  pre .k { color: #9cdcfe; }
+  pre .s { color: #d7ba7d; }
+  pre .n { color: #ce9178; }
+  pre .c { color: var(--code-muted); font-style: italic; }
+  pre .p { color: #b5cea8; }
+
+  /* Blockquote */
+  blockquote {
+    margin: 28px 0;
+    padding: 20px 24px;
+    background: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    font-style: italic;
+    color: var(--ink-soft);
+  }
+  blockquote p { margin: 0 0 10px; }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote strong { color: var(--ink); font-style: normal; }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0 0 28px;
+    font-size: 15px;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  }
+  thead th {
+    text-align: left;
+    font-weight: 600;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 10px 12px;
+    border-bottom: 2px solid var(--line);
+    background: transparent;
+  }
+  tbody td {
+    padding: 12px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+    color: var(--ink-soft);
+  }
+  tbody tr:hover td {
+    background: color-mix(in srgb, var(--accent-soft) 50%, transparent);
+  }
+  td code {
+    font-size: 13px;
+    background: transparent;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* Tier badges */
+  .tier {
+    display: inline-block;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    padding: 3px 9px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    color: white;
+    vertical-align: middle;
+    margin-left: 10px;
+    transform: translateY(-3px);
+  }
+  .tier-s { background: var(--tier-s); }
+  .tier-a { background: var(--tier-a); }
+  .tier-b { background: var(--tier-b); }
+
+  /* Section spacing rule */
+  hr {
+    border: none;
+    border-top: 1px solid var(--line);
+    margin: 60px 0;
+  }
+
+  /* Rule list inside code-like blocks */
+  .rule {
+    background: var(--code-bg);
+    color: var(--code-ink);
+    padding: 18px 22px;
+    border-radius: 10px;
+    font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 14px;
+    line-height: 1.7;
+    margin: 0 0 24px;
+  }
+  .rule .kw { color: #c586c0; font-weight: 600; }
+
+  /* Final next-bet list — stylized */
+  ol.bets {
+    counter-reset: bet;
+    list-style: none;
+    padding: 0;
+    margin: 8px 0 24px;
+  }
+  ol.bets li {
+    counter-increment: bet;
+    position: relative;
+    padding: 12px 0 12px 52px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-soft);
+  }
+  ol.bets li:last-child { border-bottom: none; }
+  ol.bets li::before {
+    content: counter(bet, decimal-leading-zero);
+    position: absolute;
+    left: 0;
+    top: 12px;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    width: 36px;
+    height: 28px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Footer */
+  footer.doc {
+    margin-top: 80px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 13px;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    text-align: center;
+  }
+
+  @media (max-width: 640px) {
+    body { font-size: 17px; }
+    .page { padding: 48px 20px 80px; }
+    header.doc h1 { font-size: 32px; }
+    header.doc .lede { font-size: 17px; }
+    h3 { font-size: 22px; }
+    table { font-size: 14px; }
+    pre, .rule { font-size: 13px; padding: 16px 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="doc">
+  <div class="eyebrow">Harness Engineering · Decision Note</div>
+  <h1>Гипотеза: workflow как проверяемое состояние</h1>
+  <p class="lede">
+    Самая сильная гипотеза — не «лучший prompt» и не «сразу строим supervisor/worker
+    runtime». Workflow должен стать проверяемым состоянием repo / PR / artifacts.
+    Маленький deterministic workflow-check на post-state и manifest — первый шаг;
+    trace и auto-resume приходят слоем позже.
+  </p>
+</header>
+
+<p>
+  Согласие с этой позицией — примерно <strong>85–90%</strong>. Она не меняет направление,
+  но приземляет его и снижает риск overengineering: первым PR должен идти не полноценный
+  supervisor/worker runtime, а маленький workflow-check, который проверяет post-state
+  и artifacts.
+</p>
+
+<h2>Где мнение правдиво</h2>
+
+<ol>
+  <li>
+    <strong>Понижает supervisor/worker auto-resume с «первого PR» до «следующего слоя».</strong>
+    Полноценный loop быстро превращается в отдельный продукт: session IDs, retry
+    policy, resume, false positives, уведомления, orchestration. Это уводит фокус
+    от .hub MVP.
+  </li>
+  <li>
+    <strong>Ставит post-state выше trace.</strong> Исходная идея — <code>supervisor</code>
+    запускает <code>worker</code>, потом <code>check-rules.sh $SID $PR</code>, и при fail
+    резюмирует worker'а со списком нарушений. Здравая идея, но чистый trace даёт ложный
+    PASS:
+    <ul>
+      <li>команда могла запускаться до последнего edit,</li>
+      <li>не на финальной ветке,</li>
+      <li>UI мог быть проверен без mobile,</li>
+      <li>PR мог быть с красным CI,</li>
+      <li>plan мог остаться в <code>active/</code>.</li>
+    </ul>
+    Финальная формулировка сильнее: <em>trace = evidence layer, source of truth =
+    repo / branch / PR / CI / artifacts</em>.
+  </li>
+  <li>
+    <strong>Добавляет check / evidence manifest.</strong> Без манифеста даже post-state
+    не знает, были ли <code>make test</code> / <code>make build</code> запущены после
+    последнего изменения. <code>gitHead</code>, <code>treeHash</code>, статусы команд
+    и desktop/mobile evidence — слой, который превращает «агент сказал» в проверяемый факт.
+  </li>
+  <li>
+    <strong>Оставляет reviewer, но сужает его роль.</strong>
+    <ul>
+      <li><strong>Checker</strong> проверяет <em>процесс</em>: branch, checks, plan, PR, CI, artifacts.</li>
+      <li><strong>Reviewer</strong> проверяет <em>смысл</em>: product logic, security, role boundaries, tests, architecture, scope creep.</li>
+    </ul>
+    Это лучше, чем «убрать reviewer, потому что checker всё проверит»: checker не
+    поймёт, хорошее ли решение, не сломана ли доменная логика, нет ли security smell.
+  </li>
+  <li>
+    <strong>Совпадает с Harness Engineering.</strong> Когда агенту не хватает способности,
+    правильный вопрос — не «как заставить его стараться», а
+    <em>какую capability сделать legible and enforceable</em>. Знания и планы живут
+    в repo, versioned и co-located, а не в чате.
+  </li>
+</ol>
+
+<h2>Где я бы чуть поправил</h2>
+
+<ul>
+  <li>
+    <strong><code>docs/hypotheses.md</code> важнее workflow-check по impact — нет.</strong>
+    Это отличный Step 0: дешёвый PR, структурирует знания, убирает потерю решений
+    из Telegram. Но по влиянию на «false done» главный инкремент — workflow-check
+    + manifest. Формулировка: <code>docs/hypotheses.md</code> — <em>первый по простоте</em>,
+    workflow-check — <em>первый по инженерному leverage</em>.
+  </li>
+  <li>
+    <strong>Manifest и workflow-check — один первый инкремент, не Step 1 → Step 2.</strong>
+    Без manifest'а checker слаб; без checker'а manifest — просто лог. Минимальный
+    PR: <code>.harness/runs/latest.json</code> schema + <code>make workflow-check</code>,
+    даже если первая версия проверяет только 5–6 правил.
+  </li>
+  <li>
+    <strong>Supervisor/worker не понижать слишком далеко.</strong> Это не immediate
+    S-tier, но точно future S-tier. Как только ручной workflow-check несколько раз
+    поймает реальные нарушения, auto-resume станет естественным следующим шагом.
+  </li>
+</ul>
+
+<hr />
+
+<h2>Финальный ответ</h2>
+
+<h3>Immediate <span class="tier tier-s">S-tier</span></h3>
+
+<h4><span class="num">01</span> Minimal workflow-check на post-state + artifacts</h4>
+<p>Главный следующий harness-инкремент. Проверяет:</p>
+<ul>
+  <li><code>branch_not_main_dev</code></li>
+  <li><code>working_tree_clean</code></li>
+  <li><code>active_plan_absent_when_done</code></li>
+  <li><code>completed_plan_has_no_open_checkboxes</code></li>
+  <li><code>required_checks_have_current_manifest</code></li>
+  <li><code>frontend_diff_has_desktop_mobile_evidence</code></li>
+  <li><code>reviewer_verdict_present</code></li>
+  <li><code>pr_exists</code></li>
+  <li><code>ci_green</code></li>
+</ul>
+<p>
+  Это прямое отражение текущего workflow: plan/branch,
+  <code>make fmt</code>/<code>lint</code>/<code>test</code>/<code>build</code>,
+  desktop/mobile UI validation, isolated reviewer, plan close, PR, green CI.
+  В AGENTS эти шаги уже обязательны — проблема в том, что они пока текстовые,
+  а не machine-checkable.
+</p>
+
+<h4><span class="num">02</span> Check / evidence manifest</h4>
+<p>Без manifest'а нельзя честно доказать freshness проверок. Минимум:</p>
+<pre><code><span class="p">{</span>
+  <span class="k">"gitHead"</span>: <span class="s">"..."</span>,
+  <span class="k">"treeHash"</span>: <span class="s">"..."</span>,
+  <span class="k">"commands"</span>: <span class="p">{</span>
+    <span class="k">"make fmt"</span>:   <span class="p">{</span> <span class="k">"status"</span>: <span class="s">"pass"</span>, <span class="k">"finishedAt"</span>: <span class="s">"..."</span> <span class="p">}</span>,
+    <span class="k">"make lint"</span>:  <span class="p">{</span> <span class="k">"status"</span>: <span class="s">"pass"</span>, <span class="k">"finishedAt"</span>: <span class="s">"..."</span> <span class="p">}</span>,
+    <span class="k">"make test"</span>:  <span class="p">{</span> <span class="k">"status"</span>: <span class="s">"pass"</span>, <span class="k">"finishedAt"</span>: <span class="s">"..."</span> <span class="p">}</span>,
+    <span class="k">"make build"</span>: <span class="p">{</span> <span class="k">"status"</span>: <span class="s">"pass"</span>, <span class="k">"finishedAt"</span>: <span class="s">"..."</span> <span class="p">}</span>
+  <span class="p">}</span>,
+  <span class="k">"frontendEvidence"</span>: <span class="p">{</span>
+    <span class="k">"desktop"</span>: <span class="p">{</span> <span class="k">"viewport"</span>: <span class="s">"1366x900"</span>, <span class="k">"kind"</span>: <span class="s">"screenshot"</span>, <span class="k">"path"</span>: <span class="s">"..."</span> <span class="p">}</span>,
+    <span class="k">"mobile"</span>:  <span class="p">{</span> <span class="k">"viewport"</span>: <span class="s">"393x852"</span>,  <span class="k">"kind"</span>: <span class="s">"screenshot"</span>, <span class="k">"path"</span>: <span class="s">"..."</span> <span class="p">}</span>
+  <span class="p">}</span>
+<span class="p">}</span></code></pre>
+<p>
+  Checker должен уметь сказать «<code>make test</code> PASS, но на старом
+  <code>treeHash</code>» или «mobile evidence missing», а не верить self-report агента.
+</p>
+
+<h4><span class="num">03</span> Frontend evidence convention</h4>
+<div class="rule">
+  <span class="kw">IF</span>&nbsp;&nbsp; diff touches apps/hub-web/**<br/>
+  <span class="kw">THEN</span> desktop + mobile evidence is required
+</div>
+<p>
+  Скриншоты / video коммитить не обязательно — можно хранить в CI artifacts,
+  temporary artifact store, <code>.harness/artifacts/</code> под gitignore или в PR body.
+  Важно, чтобы checker видел desktop/mobile evidence
+  <strong>после последнего frontend edit</strong>.
+</p>
+
+<h4><span class="num">04</span> Reviewer — оставить, разделить ответственность</h4>
+<p>Не убирать reviewer. Убрать из него mechanical workflow policing.</p>
+<table>
+  <thead>
+    <tr><th>Роль</th><th>Зона ответственности</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Checker</strong></td>
+      <td>branch, checks, plan, PR, CI, artifacts</td>
+    </tr>
+    <tr>
+      <td><strong>Reviewer</strong></td>
+      <td>correctness, product logic, security, role boundaries, tests, architecture, scope creep</td>
+    </tr>
+  </tbody>
+</table>
+<p>
+  Это сохраняет пользу clean-context review, но не заставляет LLM делать работу,
+  которую лучше делает deterministic script.
+</p>
+
+<h4><span class="num">05</span> Curated <code>docs/hypotheses.md</code></h4>
+<p>
+  Быстрый Step 0 — не большой бот и не raw Telegram dump. В repo попадают
+  <em>curated</em> hypotheses, decisions, evidence, next experiments:
+</p>
+<table>
+  <thead>
+    <tr>
+      <th>ID</th><th>Hypothesis</th><th>Tier</th><th>Evidence</th><th>Next experiment</th><th>Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>H-001</code></td>
+      <td>Post-state workflow-check reduces missed steps</td>
+      <td><span class="tier tier-s" style="margin:0;transform:none">S</span></td>
+      <td>agent runs + chat observations</td>
+      <td>test on 3 slices</td>
+      <td>active</td>
+    </tr>
+    <tr>
+      <td><code>H-002</code></td>
+      <td>UI evidence reduces false "validated" reports</td>
+      <td><span class="tier tier-s" style="margin:0;transform:none">S</span></td>
+      <td>frontend runs</td>
+      <td>require desktop/mobile manifest</td>
+      <td>active</td>
+    </tr>
+  </tbody>
+</table>
+<p>
+  Соответствует принципу <em>repo is system of record</em>, но без превращения repo
+  в мусорный архив чатов.
+</p>
+
+<h4><span class="num">06</span> Vertical .hub slices — продолжать параллельно</h4>
+<p>
+  Не превращать checker в новый бесконечный harness-проект. <code>.hub</code> должен
+  оставаться реальным продуктовым полигоном, а не только стендом для orchestration
+  tooling.
+</p>
+
+<h3>A-tier <span class="tier tier-a">A</span></h3>
+
+<h4><span class="num">07</span> Formal MUST / WHEN / STOP workflow</h4>
+<p>Полезно, но не вместо checker'а:</p>
+<div class="rule">
+  <span class="kw">WHEN</span> diff touches apps/hub-web/**<br/>
+  <span class="kw">MUST</span> capture desktop evidence<br/>
+  <span class="kw">MUST</span> capture mobile evidence width &lt; 500<br/>
+  <span class="kw">STOP</span> if app cannot be launched
+</div>
+
+<h4><span class="num">08</span> Trace adapter</h4>
+<p>Добавлять после ручного workflow-check:</p>
+<pre><code>harness workflow-check --session <span class="s">"$SID"</span></code></pre>
+<p>Trace усиливает checker, но не главный источник истины.</p>
+
+<h4><span class="num">09</span> Supervisor / worker auto-resume</h4>
+<p>Добавлять, когда workflow-check уже полезен вручную:</p>
+<div class="rule">
+  worker finishes<br/>
+  &nbsp;&nbsp;→ workflow-check runs<br/>
+  &nbsp;&nbsp;&nbsp;&nbsp;→ <span class="kw">if FAIL</span> → resume worker with remediation table<br/>
+  &nbsp;&nbsp;&nbsp;&nbsp;→ <span class="kw">if PASS</span> → proceed
+</div>
+<p>Сильная гипотеза, но не первый PR.</p>
+
+<h4><span class="num">10</span> Doc drift graph</h4>
+<p>
+  Начать с механики: broken links, stale paths, refs / backrefs, changed file →
+  related docs. Не начинать со «полностью semantic doc linter».
+</p>
+
+<h4><span class="num">11</span> Metrics / A-B</h4>
+<p>Логировать сразу:</p>
+<ul>
+  <li><code>workflow_miss_rate</code></li>
+  <li><code>time_to_green_pr</code></li>
+  <li><code>resume_cycles_count</code></li>
+  <li><code>reviewer_changes_requested_count</code></li>
+  <li><code>ci_red_to_green_cycles</code></li>
+  <li><code>frontend_evidence_present_rate</code></li>
+  <li><code>human_interventions_count</code></li>
+</ul>
+<p>Иначе спор останется на уровне ощущений.</p>
+
+<h3>Later <span class="tier tier-b">B</span></h3>
+<p>
+  TDD как обязательный режим для всего, daily audit agent, browser validation
+  subagent, отдельная архитектура модели для reviewer, semantic doc linter,
+  customer / non-dev self-development, reusable harness playbook, community /
+  article / challenge — всё может быть полезно, но
+  <strong>после первого measured loop</strong>.
+</p>
+
+<hr />
+
+<h2>Самая короткая финальная формулировка</h2>
+
+<p>
+  Мнение сдвигает фокус с «строим автономный supervisor/worker runtime» на
+  «добавляем маленький проверяемый контур, который сразу уменьшает false done».
+</p>
+
+<p><strong>Финальный next bet:</strong></p>
+<ol class="bets">
+  <li><code>docs/hypotheses.md</code> как curated log</li>
+  <li><code>.harness/runs/latest.json</code> manifest</li>
+  <li><code>make workflow-check</code> на post-state + manifest</li>
+  <li>frontend desktop / mobile evidence rule</li>
+  <li>reviewer оставить как semantic gate</li>
+  <li>trace adapter — later</li>
+  <li>supervisor / worker auto-resume — later</li>
+</ol>
+
+<blockquote>
+  <p>
+    <strong>Главная S-гипотеза.</strong> Workflow должен стать проверяемым состоянием
+    repo / PR / artifacts. Trace и auto-resume — полезные надстройки, но
+    не первый источник истины.
+  </p>
+</blockquote>
+
+<footer class="doc">
+  docs/hypothesis.html · .hub · harness engineering note
+</footer>
+
+</div>
+</body>
+</html>

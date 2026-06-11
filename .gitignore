@@ -1,0 +1,25 @@
+# Binaries
+bin/
+dist/
+/hub
+node_modules/
+.vite/
+coverage/
+
+# Go
+*.exe
+*.test
+*.out
+vendor/
+
+# Env
+.env
+.env.*
+
+# OS
+.DS_Store
+
+# Local scratch notes
+thoughts/
+
+.claude
